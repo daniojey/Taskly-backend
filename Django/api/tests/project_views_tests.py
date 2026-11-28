@@ -112,10 +112,10 @@ class TestGetProjects:
 
 
     @pytest.mark.parametrize('user_type, projects_count, status, expected_count', [
-        ('owner', 2, 200, 2),
-        ('owner', 0, 200, 0),
-        ('ungroup_user', 2, 200, 0),
-        ('ungroup_user', 0, 200, 0)
+        pytest.param('owner', 2, 200, 2),
+        pytest.param('owner', 0, 200, 0),
+        pytest.param('ungroup_user', 2, 200, 0),
+        pytest.param('ungroup_user', 0, 200, 0)
     ])
     def test_get_projects(
         self,
@@ -150,5 +150,68 @@ class TestGetProjects:
             api_client
     ):
         response = api_client.get(self.list_url)
+
+        assert response.status_code == 401
+
+
+@pytest.mark.django_db
+class TestGetGroupProjects:
+    get_url = staticmethod(
+        lambda pk: get_url('api:groups-projects-get-group-projects', pk=pk)
+    )
+
+
+    @pytest.mark.parametrize('count, user_type', [
+        pytest.param(0, 'owner'),
+        pytest.param(5, 'owner'),
+        pytest.param(0, 'member'),
+        pytest.param(5, 'member')
+    ])
+    def test_get_project(
+            self,
+            user,
+            users,
+            auth_client_for,
+            projects,
+            user_type,
+            count
+    ):
+        use_user = user if user_type == 'owner' else users.create()
+
+        if user_type == 'owner':
+            projects, group = projects(count)
+        else:
+            projects, group = projects(count, member=use_user)
+
+        response = auth_client_for(use_user).get(self.get_url(group.id))
+
+        assert response.status_code == 200
+        data = response.data['results']
+
+        assert len(data) == count, response.data
+
+    @pytest.mark.parametrize('count,', [0, 3, 5])
+    def test_not_member(
+            self,
+            users,
+            auth_client_for,
+            projects,
+            count
+    ):
+        no_member = users.create()
+
+        _, group =projects(count)
+
+        response = auth_client_for(no_member).get(self.get_url(group.id))
+
+        assert response.status_code == 404
+
+
+    def test_anon_user(
+            self,
+            api_client,
+            group
+    ):
+        response = api_client.get(self.get_url(group.id))
 
         assert response.status_code == 401

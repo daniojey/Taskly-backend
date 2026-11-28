@@ -190,12 +190,13 @@ def project(user, group):
 @pytest.fixture
 def projects(user, groups):
 
-    def _make(count, new_user=None, owner=False):
+    def _make(count, new_user=None, owner=False, member=None):
+        members = (member,) if member else ()
 
         if new_user and owner:
-            group = groups.create(owner=new_user)
+            group = groups.create(owner=new_user, members=members)
         else:
-            group = groups.create(owner=user)
+            group = groups.create(owner=user, members=members)
         
         if new_user:
             if owner:
@@ -205,6 +206,6 @@ def projects(user, groups):
         else:
             res = ProjectFactory.create_batch(count, owner=user, group=group)
 
-        return res
+        return (res, group)
 
     return _make

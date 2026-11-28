@@ -33,7 +33,6 @@ from api.service.group_service import GroupService
 from api.service.token_service import JWTTokenService
 from main.utils.custom_api_errors import ForbiddenAccessSubTasks, ForbiddenProject, GroupNotFound, NotFoundData, NotFoundProjectId, NotFoundRefreshToken, NotFoundSession, TaskNotFoundId
 from api.serializers.stratagems_serializers import StratagemCreateSerializer, StratagemShortSerializer
-from common.cache_managers.project_cache import ProjectCacheManager
 from api.serializers.session_performer_serializer import SessionSerializerWithDate, TaskPerformSessionSerializer, TaskPerformSessionWithUsersSerializer
 from main import settings
 from common.mixins import CacheMixin
@@ -271,7 +270,7 @@ class GroupProjectViewSet(viewsets.GenericViewSet):
     def get_group_projects(self, request, pk=None, *args, **kwargs):
         visible_group
         
-        group =  visible_group(user=request.user).prefetch_related('members').get(id=pk)
+        group =  get_object_or_404(visible_group(user=request.user).prefetch_related('members'), pk=pk)
         
         projects = group.projects.all().prefetch_related(
             Prefetch(
