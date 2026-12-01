@@ -28,6 +28,10 @@ def user():
     return UserFactory()
 
 @pytest.fixture
+def member():
+    return UserFactory()
+
+@pytest.fixture
 def custom_user():
     return UserFactory
 
@@ -89,11 +93,7 @@ def groups():
 
 @pytest.fixture
 def group_with_member(user):
-
-    def _make(members = tuple()):
-        return GroupFactory(owner=user, members=members)
-
-    return _make
+    return lambda members = tuple(): GroupFactory(owner=user, members=members)
 
 
 @pytest.fixture
@@ -186,6 +186,9 @@ def project_data(group):
 def project(user, group):
     return ProjectFactory(owner=user, group=group)
 
+@pytest.fixture
+def custom_project(user):
+    return lambda group: ProjectFactory(owner=user, group=group)
 
 @pytest.fixture
 def projects(user, groups):

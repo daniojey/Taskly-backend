@@ -215,3 +215,48 @@ class TestGetGroupProjects:
         response = api_client.get(self.get_url(group.id))
 
         assert response.status_code == 401
+
+
+@pytest.mark.django_db
+class TestGetProject:
+    get_url = staticmethod(
+        lambda pk: get_url('api:groups-projects-detail', pk=pk)
+    )
+
+
+    @pytest.mark.parametrize('user_type,', ['owner', 'member', 'no_member'])
+    def test_get_project(
+        self,
+        user,
+        users,
+        auth_client_for,
+        custom_project,
+        group_with_member,
+        user_type
+    ):
+        users_map = {
+            'owner': user,
+            'member': users.create(),
+            'no_member': users.create()
+        }
+
+        
+        api_client = auth_client_for(user)
+        user = users_map[user_type]
+        group = group_with_member((user,)) if user_type != 'owner' else group_with_member()
+        project = custom_project(group)
+
+        response = api_client.get(self.get_url(project.id))
+
+        match (user_type):
+            case 'owner':
+                assert response.status_code == 200
+                data = response.data['results']
+                assert project.id == data['id']
+                assert project.owner == user
+            case 'member':
+                assert response.status_code == 200
+                data = response.data['results']
+                assert user.id in [m.id for m in group.members.all()]
+            case 'no_members':
+                assert response.status_code == 404
