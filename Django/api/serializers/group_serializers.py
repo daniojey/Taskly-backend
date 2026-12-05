@@ -1,3 +1,4 @@
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from api.serializers.project_serializers import ProjectSerializer, ProjectWithTasksSerializer
@@ -25,7 +26,6 @@ class GroupOneReadSerializer(serializers.ModelSerializer):
 
 
 class GroupSerializer(serializers.ModelSerializer):
-    # members = UserSerializer(many=True, read_only=True)
     members = serializers.SerializerMethodField()
 
     members_ids = serializers.PrimaryKeyRelatedField(
@@ -47,7 +47,7 @@ class GroupSerializer(serializers.ModelSerializer):
         model = Group
         fields = ["id", "name", "members", "members_ids", "projects", 'owner']
 
-
+    @extend_schema_field(UserSerializer)
     def get_members(self, obj):
 
         request = self.context.get('request', None)
@@ -59,7 +59,7 @@ class GroupSerializer(serializers.ModelSerializer):
 
         return data
 
-    
+    @extend_schema_field(ProjectSerializer)
     def get_projects(self, obj):
 
         if not self.include_projects:

@@ -71,6 +71,7 @@ class TaskimageSerializer(serializers.ModelSerializer):
         model = TaskImage
         fields = ["id", "title", "image", "image_url"]
 
+    @extend_schema_field(OpenApiTypes.STR)
     def get_image_url(self, obj):
         request = self.context.get("request", None)
 

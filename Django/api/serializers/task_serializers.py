@@ -1,3 +1,5 @@
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 from api.serializers.user_serializers import UserSerializer
 from task.models import ActiveTask, SubTask, Task
@@ -28,16 +30,19 @@ class TaskSerializer(serializers.ModelSerializer):
             'is_performer'
         ]
 
-    
+    @extend_schema_field(OpenApiTypes.STR)
     def get_project_name(self, obj):
         return obj.project.title
-    
+
+    @extend_schema_field(OpenApiTypes.STR)
     def get_deadline(self, obj):
         return obj.deadline.strftime("%d/%m/%Y | %H:%M")
-    
+
+    @extend_schema_field(OpenApiTypes.STR)
     def get_created_at(self, obj):
         return obj.created_at.strftime("%d/%m/%Y")
-    
+
+    @extend_schema_field(OpenApiTypes.BOOL)
     def get_is_performer(self, obj):
         if hasattr(obj, 'is_performer'):
             return obj.is_performer

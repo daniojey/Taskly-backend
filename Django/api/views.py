@@ -22,7 +22,7 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 from rest_framework.authentication import SessionAuthentication
 from rest_framework_simplejwt.views import TokenVerifyView, TokenObtainPairView, TokenRefreshView
 from rest_framework.exceptions import ValidationError
-from drf_spectacular.utils import extend_schema_view, extend_schema
+from drf_spectacular.utils import OpenApiExample, OpenApiParameter, extend_schema_view, extend_schema, inline_serializer
 
 
 
@@ -107,7 +107,15 @@ class CustomTokenRefreshView(TokenRefreshView):
     
 class LogoutTokenApiView(APIView):
     @extend_schema(
-        tags=['Token']
+        tags=['Token'],
+        request=inline_serializer(
+            "logOutTokenSerializer",
+            {'results': OpenApiTypes.STR}
+        ),
+        responses=inline_serializer(
+            "logOutTokenSerializer",
+            fields={'results': OpenApiTypes.STR}
+        )
     )
     def post(self, request, *args, **kwargs):
         response = Response({'results': 'Logout success'}, status=status.HTTP_200_OK)
@@ -120,7 +128,19 @@ class LogoutTokenApiView(APIView):
 
 class CustomTokenVerifyView(TokenVerifyView):
     @extend_schema(
-        tags=['Token']
+        tags=['Token'],
+        examples=[
+            OpenApiExample(
+                response_only=True,
+                name="Example",
+                value={
+                    'message': "Token is valid",
+                    'user': {
+                        'username': 'admin'
+                    }
+                }
+            )
+        ]
     )
     def post(self, request, *args, **kwargs):
         token = request.data.get('token')
@@ -142,7 +162,10 @@ class UserProfileAPiView(APIView):
             return Response({"message": "Error"}, status=status.HTTP_400_BAD_REQUEST)
 
 @extend_schema(
-    tags=['Groups']
+    tags=['Groups'],
+    parameters=[
+        OpenApiParameter(name='id', type=OpenApiTypes.INT, location=OpenApiParameter.PATH)
+    ]
 )
 class UserGroupApiView(viewsets.GenericViewSet):
     authentication_classes = [JWTAuthentication, SessionAuthentication]
@@ -228,7 +251,10 @@ class UserGroupApiView(viewsets.GenericViewSet):
       
             
 @extend_schema(
-    tags=['Projects']
+    tags=['Projects'],
+    parameters=[
+        OpenApiParameter(name='id', type=OpenApiTypes.INT, location=OpenApiParameter.PATH)
+    ]
 )
 class GroupProjectViewSet(viewsets.GenericViewSet):
     authentication_classes = [JWTAuthentication]
@@ -429,29 +455,33 @@ class TaskViewSet(viewsets.GenericViewSet):
             return Response(status=status.HTTP_204_NO_CONTENT)
 
 @extend_schema(
-    tags=['SubTasks']
+    tags=['SubTasks'],
+    parameters=[
+        OpenApiParameter(name='id', type=OpenApiTypes.INT, location=OpenApiParameter.PATH)
+    ]
 )
-class SubTaskViewSet(viewsets.ViewSet):
+class SubTaskViewSet(viewsets.GenericViewSet):
     authentication_classes = [JWTAuthentication]
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, OwnerOrReadOnly]
     throttle_classes = [UserRateThrottle]
 
-    def task_check_exists(self, task_id):
-        task = Task.objects.filter(id=task_id).exists()
-        print(task)
+    def get_serializer_class(self):
+        return {
+            'create': CreateSubTaskSerializer,
+            'partial_update': SubTaskSerializer,
+            'get_subtasks': SubTaskSerializer,
+        }.get(self.action, SubTaskSerializer)
 
-        if not task:
-            raise TaskNotFoundId
 
     @action(methods=['get'], detail=True)
     def get_subtasks(self, request, pk=None, *args, **kwargs):
-        self.task_check_exists(task_id=pk)
+        task = get_object_or_404(Task, id=pk)
 
         subtasks = SubTask.objects.filter(
-            task_id=pk,
+            task=task,
             task__project__group__members=request.user
         ).order_by('position')
-        serializer = SubTaskSerializer(subtasks, many=True)
+        serializer = self.get_serializer(subtasks, many=True)
 
         return Response({'results': serializer.data}, status=status.HTTP_200_OK)
         
@@ -462,25 +492,22 @@ class SubTaskViewSet(viewsets.ViewSet):
         if not task_id:
             raise TaskNotFoundId
 
-        task = Task.objects.get(id=task_id)
+        task = get_object_or_404(Task, id=task_id)
         last_subtask = task.subtasks.order_by("-id").first()
 
-        serializer = CreateSubTaskSerializer(data=data, context={'position': last_subtask.id + 1})
-        if serializer.is_valid():
-            serializer.save()
-            return Response({'results': serializer.data}, status=status.HTTP_201_CREATED)
-        else:
-            print(serializer.errors)
-            raise ValidationError(serializer.errors)
+        serializer = self.get_serializer(data=data, context={'position': last_subtask.id + 1})
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response({'results': serializer.data}, status=status.HTTP_201_CREATED)
 
     def partial_update(self, request, pk, *args, **kwargs):
         instance = SubTask.objects.get(pk=pk)
 
-        serializer = SubTaskSerializer(instance, data=request.data, partial=True)
+        serializer = self.get_serializer(instance, data=request.data, partial=True)
 
-        if serializer.is_valid(raise_exception=True):
-            serializer.save()
-            return Response({'results': serializer.data},status=status.HTTP_200_OK)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response({'results': serializer.data},status=status.HTTP_200_OK)
 
     @action(methods=["post"],detail=False)
     def reorder(self, request, *args, **kwargs):
@@ -493,7 +520,7 @@ class SubTaskViewSet(viewsets.ViewSet):
         if not task_id:
             raise TaskNotFoundId
 
-        task = Task.objects.get(id=task_id)
+        task = get_object_or_404(Task, id=task_id)
         
         with transaction.atomic():
             subtasks = list(
@@ -529,12 +556,9 @@ class SubTaskViewSet(viewsets.ViewSet):
             )
         ).get(pk=pk)
 
-        print(subtask.task_owner.created_by)
-
         if subtask.task_owner.created_by.id != request.user.id:
             raise ForbiddenAccessSubTasks
 
-        
         subtask.delete()
 
         return Response({'results': "SubTask Deleted"}, status=status.HTTP_204_NO_CONTENT)
@@ -545,6 +569,7 @@ class SubTaskViewSet(viewsets.ViewSet):
 class NotificationViewSet(CacheMixin, viewsets.ViewSet):
     authentication_classes = [JWTAuthentication]
     permission_classes = [IsAuthenticated]
+    serializer_class = NotificationSerializer
 
     def list(self, request, *args, **kwargs):
         user = self.request.user
@@ -556,7 +581,7 @@ class NotificationViewSet(CacheMixin, viewsets.ViewSet):
         result = paginator.paginate_queryset(query, request)
 
         if result:
-            serializer = NotificationSerializer(result, many=True)
+            serializer = self.serializer_class(result, many=True)
             return paginator.get_paginated_response(serializer.data)
         
         return Response({'result': []}, status=status.HTTP_200_OK)
@@ -586,6 +611,7 @@ class ChatMessagesListView(ListAPIView):
 class ChatMessageImagesView(APIView):
     authentication_classes = [JWTAuthentication]
     permission_classes  = [IsAuthenticated]
+    serializer_class = TaskimageSerializer
 
     def post(self, request, *args, **kwargs):
         files = request.FILES.getlist('images')
@@ -600,7 +626,7 @@ class ChatMessageImagesView(APIView):
 
         created_images = TaskImage.objects.bulk_create(images)
 
-        serializer = TaskimageSerializer(created_images, many=True, context={"request": request})
+        serializer = self.serializer_class(created_images, many=True, context={"request": request})
         return Response({'results': serializer.data})
 
 @extend_schema(
@@ -809,7 +835,10 @@ class TaskPerformersViewSets(viewsets.ViewSet):
         return Response({ 'results': created}, status=status.HTTP_200_OK)
     
 @extend_schema(
-    tags=['TaskSessions']
+    tags=['TaskSessions'],
+    parameters=[
+        OpenApiParameter(name='id', type=OpenApiTypes.INT, location=OpenApiParameter.PATH)
+    ]
 )
 class TaskSessionViewSets(viewsets.GenericViewSet):
     authentication_classes = [JWTAuthentication]
@@ -990,7 +1019,15 @@ client = genai.Client(
 ) if API_KEY else None
 
 @extend_schema(
-    tags=['Chat']
+    tags=['Chat'],
+    request=inline_serializer(
+        'ChatAnswer',
+        {'results': OpenApiTypes.STR}
+    ),
+    responses=inline_serializer(
+        'ChatAnswer',
+        {'results': OpenApiTypes.STR}
+    )
 )
 class ChatAiViewSet(viewsets.ViewSet):
     authentication_classes = [JWTAuthentication]
@@ -1060,11 +1097,9 @@ class ChatAiViewSet(viewsets.ViewSet):
                 return Response({"results": json.loads(response.text)}, status=status.HTTP_200_OK)
             
         except Exception as e:
-            print("error", e)
             return Response({'results': f'Generation error {e}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
         
-
     @action(methods=['post'], detail=False)
     def created_task(self, request, *args, **kwargs):
         data = request.data

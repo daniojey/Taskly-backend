@@ -1,3 +1,5 @@
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 from api.serializers.task_serializers import TaskSerializer
 from task.models import Project
@@ -22,13 +24,14 @@ class ProjectSerializer(serializers.ModelSerializer):
         if context and "no_group" in context:
             self.fields.pop('group')
             
-
+    @extend_schema_field(OpenApiTypes.STR)
     def get_group_name(self, obj):
         if obj.group:
             return obj.group.name
         else:
             return None
         
+    @extend_schema_field(OpenApiTypes.STR)
     def get_created_at(self, obj):
         return obj.created_at.strftime("%m/%d/%Y")
 
