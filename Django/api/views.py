@@ -6,6 +6,7 @@ from django.db import transaction
 from django.utils import timezone
 from django.utils.timezone import timedelta
 from django_filters.rest_framework import DjangoFilterBackend
+from drf_spectacular.types import OpenApiTypes
 from rest_framework.views import APIView
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
@@ -21,6 +22,7 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 from rest_framework.authentication import SessionAuthentication
 from rest_framework_simplejwt.views import TokenVerifyView, TokenObtainPairView, TokenRefreshView
 from rest_framework.exceptions import ValidationError
+from drf_spectacular.utils import extend_schema_view, extend_schema
 
 
 
@@ -42,7 +44,7 @@ from .serializers.group_logs_serializers import GroupLogsSerializer
 from .serializers.notification_serializers import NotificationSerializer
 from .serializers.task_chat_serializers import TaskChatMessageSerializer, TaskimageSerializer
 from .serializers.task_serializers import ActiveTaskSerializer, SessionTimeSerializer, StartSessionSerializer, SubTaskSerializer, TaskSerializer
-from .serializers.user_serializers import CreateUserSerializer, UserPerformerSerializer, UserSerializer
+from .serializers.user_serializers import CreateUserSerializer, UserPerformerSerializer, UserProfileSerializer, UserSerializer
 from .serializers.group_serializers import GroupCreateSerializer, GroupDetailSerializer, GroupOneReadSerializer, GroupSerializer
 from api.paginators import ChatMessagePaginator, GroupLogsPaginator, NotificationPaginator, PerformerSessionsPaginator
 from .serializers.project_serializers import (
@@ -74,6 +76,10 @@ def csrf(request, *args, **kwargs):
 
 class CustomTokenPairView(TokenObtainPairView):
 
+    @extend_schema(
+            operation_id="jwt_obtain",
+            tags=['Token']
+    )
     def post(self, request, *args, **kwargs):
         response = super().post(request, *args, **kwargs)
 
@@ -81,7 +87,9 @@ class CustomTokenPairView(TokenObtainPairView):
 
 
 class CustomTokenRefreshView(TokenRefreshView):
-
+    @extend_schema(
+        tags=['Token']
+    )
     def post(self, request, *args, **kwargs):
         refresh_token = request.COOKIES.get('refresh')
 
@@ -98,6 +106,9 @@ class CustomTokenRefreshView(TokenRefreshView):
         return JWTTokenService.token_refresh(response)
     
 class LogoutTokenApiView(APIView):
+    @extend_schema(
+        tags=['Token']
+    )
     def post(self, request, *args, **kwargs):
         response = Response({'results': 'Logout success'}, status=status.HTTP_200_OK)
         refresh_token = request.COOKIES.get('refresh')
@@ -108,6 +119,9 @@ class LogoutTokenApiView(APIView):
         return response
 
 class CustomTokenVerifyView(TokenVerifyView):
+    @extend_schema(
+        tags=['Token']
+    )
     def post(self, request, *args, **kwargs):
         token = request.data.get('token')
 
@@ -115,17 +129,21 @@ class CustomTokenVerifyView(TokenVerifyView):
 
 # TODO don`t use now in project`
 class UserProfileAPiView(APIView):
+    authentication_classes = [JWTAuthentication, SessionAuthentication]
+    serializer_class = UserProfileSerializer
 
     def get(self, request,  *args, **kwargs):
         if self.request.user.is_authenticated:
             user = User.objects.get(id=self.request.user.id)
-            serializer = UserSerializer(user, context={'is_admin': self.request.user.is_superuser})
+            serializer = self.serializer_class(user)
 
             return Response({"user": serializer.data if serializer != None else "None"}, status=status.HTTP_200_OK)
         else:
             return Response({"message": "Error"}, status=status.HTTP_400_BAD_REQUEST)
 
-
+@extend_schema(
+    tags=['Groups']
+)
 class UserGroupApiView(viewsets.GenericViewSet):
     authentication_classes = [JWTAuthentication, SessionAuthentication]
     permission_classes = [OwnerOrReadOnly, IsAuthenticated]
@@ -134,6 +152,8 @@ class UserGroupApiView(viewsets.GenericViewSet):
         match (self.action):
             case "create":
                 return GroupCreateSerializer
+            case _:
+                return GroupSerializer
     
     def list(self, request, *args, **kwargs):
         filter_projects = request.GET.get('f', '')
@@ -207,7 +227,9 @@ class UserGroupApiView(viewsets.GenericViewSet):
         return result
       
             
-
+@extend_schema(
+    tags=['Projects']
+)
 class GroupProjectViewSet(viewsets.GenericViewSet):
     authentication_classes = [JWTAuthentication]
     permission_classes = [IsAuthenticated]
@@ -305,7 +327,9 @@ class GroupProjectViewSet(viewsets.GenericViewSet):
 
         return Response({"message": "success delete project"}, status=status.HTTP_204_NO_CONTENT)
 
-
+@extend_schema(
+    tags=['Tasks']
+)
 class TaskViewSet(viewsets.GenericViewSet):
     authentication_classes = [JWTAuthentication]
     permission_classes = [IsAuthenticated]
@@ -404,7 +428,9 @@ class TaskViewSet(viewsets.GenericViewSet):
             ActiveTask.objects.filter(user=request.user, task=task).delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
 
-
+@extend_schema(
+    tags=['SubTasks']
+)
 class SubTaskViewSet(viewsets.ViewSet):
     authentication_classes = [JWTAuthentication]
     permission_classes = [IsAuthenticated]
@@ -513,7 +539,9 @@ class SubTaskViewSet(viewsets.ViewSet):
 
         return Response({'results': "SubTask Deleted"}, status=status.HTTP_204_NO_CONTENT)
 
-
+@extend_schema(
+    tags=['Notifications']
+)
 class NotificationViewSet(CacheMixin, viewsets.ViewSet):
     authentication_classes = [JWTAuthentication]
     permission_classes = [IsAuthenticated]
@@ -544,9 +572,6 @@ class ChatMessagesListView(ListAPIView):
         return context
 
     def get_queryset(self):
-        # task = get_object_or_404(Task, id=self.kwargs.get('task_id', None))
-        # print(task)
-        print('LOADING CHAT')
         return TaskComment.objects.filter(task__id=self.kwargs.get('task_id', None)).select_related('user').prefetch_related(
             Prefetch(
                 'message_image',
@@ -555,13 +580,9 @@ class ChatMessagesListView(ListAPIView):
             )
         )
 
-        # try:
-        #     chat = TaskChat.objects.get(task__pk=self.kwargs['chat_id'])
-        # except TaskChat.DoesNotExist:
-        #     raise NotFound(detail={'message': 'ChatNotExists'})
-        
-        # return TaskChatMessage.objects.select_related('user').filter(chat=chat)
-
+@extend_schema(
+    tags=['Chat']
+)
 class ChatMessageImagesView(APIView):
     authentication_classes = [JWTAuthentication]
     permission_classes  = [IsAuthenticated]
@@ -582,19 +603,24 @@ class ChatMessageImagesView(APIView):
         serializer = TaskimageSerializer(created_images, many=True, context={"request": request})
         return Response({'results': serializer.data})
 
+@extend_schema(
+    tags=['Users']
+)
+class UserViewSet(viewsets.GenericViewSet):
 
-class UserViewSet(viewsets.ViewSet):
+    def get_serializer_class(self):
+        return {
+            'create': CreateUserSerializer,
+            'search_users': UserSerializer
+        }.get(self.action, UserSerializer)
 
     def create(self, request, *args, **kwargs):
-        print(request.data)
-        serializer = CreateUserSerializer(data=request.data)
+        serializer = self.get_serializer(data=request.data)
 
-        if serializer.is_valid():
-            user = serializer.save()
-            serializer_data = UserSerializer(user).data
-            return Response({'results': serializer_data}, status=status.HTTP_200_OK)
-        else:
-            return Response({'results': serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
+        serializer_data = UserSerializer(user).data
+        return Response({'results': serializer_data}, status=status.HTTP_200_OK)
         
 
     @action(methods=['post'], detail=False)
@@ -618,7 +644,7 @@ class UserViewSet(viewsets.ViewSet):
                     ))
                 )
 
-                serializer = UserSerializer(users, context={
+                serializer = self.get_serializer(users, context={
                     'request': request, 
                     'check_in_group': True,
                 }, many=True)
@@ -629,7 +655,7 @@ class UserViewSet(viewsets.ViewSet):
                 print(username)
                 users = User.objects.filter(username__icontains=username)
 
-                serializer = UserSerializer(users, context ={
+                serializer = self.get_serializer(users, context ={
                     'request': request,
                 }, many=True)
 
@@ -638,11 +664,13 @@ class UserViewSet(viewsets.ViewSet):
             case _:
                 return Response({ 'results': 'Error: not valid data in post'}, status=status.HTTP_400_BAD_REQUEST)
         
-
+@extend_schema(
+    exclude=True
+)
 class GroupLogsViewSet(viewsets.ReadOnlyModelViewSet):
     authentication_classes = [JWTAuthentication]
     permission_classes  = [IsAuthenticated]
-
+    serializer_class = GroupLogsSerializer
 
     def list(self, request, *args, **kwargs):
         queries = request.GET
@@ -674,6 +702,12 @@ class GroupLogsViewSet(viewsets.ReadOnlyModelViewSet):
         else:
             return Response({'results': []}, status=status.HTTP_200_OK)
 
+
+@extend_schema(
+    responses={
+        (200, "filename"): OpenApiTypes.BINARY
+    }
+)
 class DownloadChatImagesView(APIView):
     def get(self, request, message_id, *args, **kwargs):
         message = get_object_or_404(TaskImage, id=message_id)
@@ -697,7 +731,9 @@ class DownloadChatImagesView(APIView):
         response.headers['content-disposition'] = message.image.name
         return response
     
-
+@extend_schema(
+    exclude=True
+)
 class TaskPerformersViewSets(viewsets.ViewSet):
     authentication_classes = [JWTAuthentication]
     permission_classes  = [IsAuthenticated]
@@ -772,7 +808,9 @@ class TaskPerformersViewSets(viewsets.ViewSet):
 
         return Response({ 'results': created}, status=status.HTTP_200_OK)
     
-
+@extend_schema(
+    tags=['TaskSessions']
+)
 class TaskSessionViewSets(viewsets.GenericViewSet):
     authentication_classes = [JWTAuthentication]
     permission_classes  = [IsAuthenticated]
@@ -787,6 +825,14 @@ class TaskSessionViewSets(viewsets.GenericViewSet):
 
         if not qs:
             raise 
+
+    def get_serializer_class(self):
+        return {
+            'get_sessions': TaskPerformSessionWithUsersSerializer,
+            'start': StartSessionSerializer,
+            'update_session':SessionTimeSerializer,
+            'end': SessionTimeSerializer
+        }.get(self.action, None)
 
     def visible_queryset(self):
         match (self.action):
@@ -868,6 +914,7 @@ class TaskSessionViewSets(viewsets.GenericViewSet):
 class TaskStatisticsViewSets(viewsets.GenericViewSet):
     authentication_classes = [JWTAuthentication]
     permission_classes = [IsAuthenticated]
+    serializer_class = SessionSerializerWithDate
 
 
     def get_queryset(self):
@@ -880,11 +927,13 @@ class TaskStatisticsViewSets(viewsets.GenericViewSet):
     def retrieve(self, request, pk=None, *args, **kwargs):
         s = self.get_queryset().filter(task_id=pk)
 
-        serializer = SessionSerializerWithDate(s, many=True)
+        serializer = self.get_serializer(s, many=True)
 
         return Response({'results': serializer.data}, status=status.HTTP_200_OK)
 
-
+@extend_schema(
+    tags=['Stratagems']
+)
 class StratagemViewSets(viewsets.GenericViewSet):
     authentication_classes = [JWTAuthentication]
     permission_classes = [IsAuthenticated, IsStratagemOwner]
@@ -894,6 +943,8 @@ class StratagemViewSets(viewsets.GenericViewSet):
             case "create":
                 return StratagemCreateSerializer
             case "partial_update":
+                return StratagemShortSerializer
+            case _:
                 return StratagemShortSerializer
 
     def get_queryset(self):
@@ -938,6 +989,9 @@ client = genai.Client(
     http_options=types.HttpOptions(timeout=120000)
 ) if API_KEY else None
 
+@extend_schema(
+    tags=['Chat']
+)
 class ChatAiViewSet(viewsets.ViewSet):
     authentication_classes = [JWTAuthentication]
     permission_classes = [IsAuthenticated]

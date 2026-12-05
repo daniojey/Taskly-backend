@@ -47,6 +47,8 @@ INSTALLED_APPS = [
     "django.contrib.sites",
     'django.contrib.staticfiles',
 
+
+    'drf_spectacular',
     'rest_framework',
     'rest_framework_simplejwt.token_blacklist',
     "corsheaders",
@@ -197,6 +199,7 @@ DEFAULT_API_VERSION = 'v1'
 
 # Rest settings
 REST_FRAMEWORK = {
+    'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
 
     'DEFAULT_AUTHENTICATION_CLASSES': (
         'rest_framework_simplejwt.authentication.JWTAuthentication',
@@ -299,3 +302,15 @@ if ENABLE_CELERY and REDIS_URL:
     CELERY_BROKER_URL =  REDIS_URL
     CELERY_RESULT_BACKEND = REDIS_URL
     IS_ENABLE_CELERY = True
+
+
+SPECTACULAR_SETTINGS = {
+    'TITLE': 'Taskly API',
+    'DESCRIPTION': 'Taskly have so many endpoints',
+    'VERSION': '1.0.0',
+    # 'SORT_OPERATIONS': sort_t_first
+
+    'SWAGGER_UI_SETTINGS': {
+        'deepLinking': True,
+    },
+}
