@@ -136,7 +136,9 @@ class CustomTokenVerifyView(TokenVerifyView):
                 value={
                     'message': "Token is valid",
                     'user': {
-                        'username': 'admin'
+                        'id': 1,
+                        'username': 'admin',
+                        'last_login': timezone.now().strftime("%m/%d/%Y, %H:%M")
                     }
                 }
             )
